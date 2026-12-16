@@ -1,57 +1,88 @@
 # Sooto
 
-**Sooto lets any AI assistant connect to, prove and protect a person's or business's money, across African banks, mobile-money wallets and statements.** It is read-only and cannot move money. It is the reference implementation of the **[Open Financial Proof (OFP)](docs/ofp/SPEC.md)** standard.
+[![Tests](https://github.com/heirmexxy/Sooto/actions/workflows/ci.yml/badge.svg)](https://github.com/heirmexxy/Sooto/actions/workflows/ci.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+[![OFP v0.1](https://img.shields.io/badge/Open%20Financial%20Proof-v0.1-2f6f4f.svg)](docs/ofp/SPEC.md)
+
+**Sooto lets people prove facts about their money, to a lender, landlord, university or AI agent, without handing over their bank statements.**
+
+It is an open-source, read-only [MCP](https://modelcontextprotocol.io) server that any AI assistant can use to **verify** African bank and mobile-money statements, **prove** what they show with a signed, narrow, revocable proof, and **protect** their owner from scams. It is the reference implementation of **[Open Financial Proof (OFP)](docs/ofp/SPEC.md)**, an open standard anyone can implement.
 
 *Sooto* comes from the Yoruba *òótọ́*, "truth".
 
-> **Status: v0.3, early.** Statement verification (bank CSV and PDF including password-protected PDFs, M-Pesa, MTN MoMo), BVN/NIN identity checks, OFP proofs, the scam shield and the injection guard work today. Live African bank connections (Mono, Stitch, the NIBSS open-banking registry) are next. European banks already work through Enable Banking, as in the code Sooto started from.
+> **Status: v0.3, early and working.** Statement verification (bank CSV and PDF, including password-protected PDFs, M-Pesa, MTN MoMo), BVN/NIN identity checks, OFP proofs with revocation, the scam shield and the injection guard all work today, with tests. Live African bank connections (Mono, Stitch, the NIBSS open-banking registry) are next. Sooto cannot move money.
 
-## The problem
+## Try it in one minute
 
-Across Africa, a person's financial record is split across bank accounts, wallets, PDFs, SMS alerts and cash. As a result:
+No accounts, keys or network needed. You need Node 24 or newer.
+
+```bash
+git clone https://github.com/heirmexxy/Sooto.git
+cd Sooto
+npm run demo
+```
+
+The demo plays all three roles in OFP with a sample Nigerian bank statement:
+
+1. **Subject:** loads and checks the statement. It is internally consistent (trust level L1).
+2. **Issuer:** signs a cash-flow proof for one lender: *average monthly inflow ₦500k–₦1m, steady, meets the ₦200k threshold*. No transactions leave.
+3. **Verifier:** the lender checks the signature, expiry, addressee and nonce. ✔ Valid.
+4. **Tampering:** someone edits a claim to look richer. ✘ Signature fails.
+5. **Misuse:** another lender tries to use the proof. ✘ Wrong verifier.
+6. **Withdrawal:** the subject revokes the proof. ✘ Every verifier now rejects it.
+
+See the full output in [docs/demo.md](docs/demo.md).
+
+## Why this exists
+
+Across Africa, a person's financial record is split across bank accounts, wallets, PDFs, SMS alerts and cash. So:
 
 1. **Honest people can't prove what they earn**, so they can't get credit. This is the root of the MSME finance gap.
 2. **Dishonest people can fake it.** Edited bank statements are the document lenders, landlords and consulates are most often deceived with.
-3. **Criminals talk people into sending money themselves.** Social engineering is the largest category of payment fraud in Nigeria, and bank controls don't see it coming.
+3. **Everyone over-shares.** To answer one question ("can this person repay ₦200k a month?"), people hand over every transaction they've made, to whoever asks, with no way to take it back.
+4. **Criminals talk people into sending money themselves.** Social engineering is the largest category of payment fraud in Nigeria, and bank controls don't see it coming.
 
-Sooto makes the record **visible** to its owner, **provable** to others without exposing it, and **protected** at the moment money is about to move.
+AI agents are about to start making credit, commerce and onboarding decisions. If African financial data can't reach them, Africans are left out. If it reaches them as raw statements, surveillance becomes the default. OFP is a third way: agents and institutions get **verifiable answers**, and people keep their data.
 
 ## What it does
 
 | | Tool | What it does |
 |---|---|---|
-| **Verify** | `verify_statement` | Loads any bank or wallet statement (CSV, text or PDF, including password-protected PDFs) and checks it: running balance, totals, dates, duplicates, padding (large late deposits, money in and straight out), and narrations that try to instruct an AI |
-| | `request_statement_upload` | A one-time link where the owner uploads a statement PDF and its password from their browser, so neither passes through the chat (or costs the assistant tokens) |
-| | `verify_identity` | Checks the owner's own BVN or NIN with a licensed KYC provider (Dojah or Prembly) so proofs carry a verified name and statements are matched to it. Keeps the names only, never the number |
-| | `identity_status`, `forget_identity` | What is verified, and deleting it |
+| **Verify** | `verify_statement` | Loads a bank or wallet statement (CSV, text or PDF, including password-protected PDFs) and checks it: running balance, totals, dates, duplicates, padding (large late deposits, money in and straight out), and narrations that try to instruct an AI |
+| | `request_statement_upload` | A one-time link where the owner uploads a statement and its password from their browser, so neither passes through the chat |
 | | `list_statements` | Statements loaded in the last 24 hours (held in memory only) |
-| | `cashflow_profile` | Monthly in/out, average and median inflow, how steady it is, payer count and concentration, balance range |
-| **Prove** | `issue_proof` | A signed **Open Financial Proof** for one named verifier and purpose. `funds_held` covers visa proof of funds and deposits; `cashflow` covers lending, tenancy and employment. Gives bands, not transactions, and always includes risk signals |
-| | `verify_proof` | Checks a proof's signature, expiry, addressee and nonce |
+| | `cashflow_profile` | The owner's own view: monthly in/out, average and median inflow, steadiness, payer count and concentration, balance range |
+| | `verify_identity` | Checks the owner's own BVN or NIN with a licensed KYC provider (Dojah or Prembly), so proofs carry a verified name. Keeps the names, never the number |
+| | `identity_status`, `forget_identity` | What is verified, and deleting it |
+| **Prove** | `issue_proof` | A signed **Open Financial Proof** for one named verifier and one purpose. `funds_held` covers visa proof of funds and deposits; `cashflow` covers lending, tenancy and employment. Bands, not transactions, and risk signals are always included |
+| | `verify_proof` | Checks a proof's signature, expiry, addressee, nonce and revocation |
+| | `list_proofs` | Every unexpired proof issued: who holds it, for what, until when |
+| | `revoke_proof` | Withdraws a proof before it expires. Published on a signed revocation list that verifiers check |
 | **Protect** | `check_message` | Scam check for messages and calls: OTP/PIN/BVN requests, fake CBN/EFCC/bank officials, "wrong transfer, send it back", advance fees, guaranteed returns, remote-access apps |
 | | `check_payee` | Before paying: first-time payee, unusual amount, and whether the account name matches who you think you're paying |
 | **Secure** | built in | **Injection guard:** narrations and counterparty names are cleaned, capped and flagged when they look like instructions, and nothing that decides what a proof says ever reads them |
 | **Connect** | `list_banks`, `start_consent`, `get_transactions`, … | Live read-only bank connections (Enable Banking/PSD2 today; African providers next) |
 
-Verifiers check proofs against the issuer key at `/.well-known/ofp-issuer`.
+**Formats read:** bank statements in CSV or PDF (common Nigerian column headers, wrapped narrations, repeated page headers, RC4 and AES password protection), M-Pesa full statements, and MTN MoMo exports (Ghana and Uganda layouts).
 
-**Formats read:** bank statements in CSV or PDF (column headers in the common Nigerian forms, wrapped narrations, repeated page headers, RC4 and AES password protection), M-Pesa full statements (failed rows left out), and MTN MoMo exports (fees and E-levy added, direction taken from before/after balances or the running balance).
+**Public endpoints** on a hosted server, for verifiers:
 
-**Identity providers:** set `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (optionally `DOJAH_BASE_URL=https://sandbox.dojah.io` for testing), or `PREMBLY_APP_ID` and `PREMBLY_API_KEY`.
+- `/.well-known/ofp-issuer`: the issuer's public key
+- `/.well-known/ofp-revoked`: the signed list of revoked proofs
 
-## Websites
+## What's open
 
-Two separate sites, each a single self-contained file you can host anywhere static (GitHub Pages, Netlify, Cloudflare Pages):
+Everything:
 
-- `site/index.html`: **Sooto**, the product, for people and businesses who need to prove their money. Written to the StoryBrand (SB7) framework.
-- `site/ofp/index.html`: **Open Financial Proof**, the standard, for verifiers, issuers and regulators. Deliberately neutral, with no Sooto branding beyond its listing as the reference implementation. It includes a live verifier that checks a real signed proof in the browser (Web Crypto Ed25519). Intended for its own domain, so the standard stands apart from any one company.
+- the **OFP specification** ([docs/ofp/SPEC.md](docs/ofp/SPEC.md)), royalty-free for anyone to implement;
+- the **Sooto reference server**, parsers, verification checks, proof templates, scam shield and injection guard (this repository, MIT);
+- the **verifier logic**, in a few dozen lines with no dependencies ([docs/verifying-proofs.md](docs/verifying-proofs.md)), plus an in-browser verifier on the [OFP site](site/ofp/index.html).
 
-![Sooto landing page](docs/landing-hero.png)
-![Open Financial Proof site](docs/ofp-site-hero.png)
+Anyone can run their own issuer, inspect exactly what a proof reveals, or verify proofs without asking Sooto's permission. Financial proof is infrastructure, and infrastructure owned by one company ends up serving that company.
 
-## Run it locally
+## Run it
 
-You need Node 24 or newer.
+### With an AI assistant on your own machine
 
 ```bash
 git clone https://github.com/heirmexxy/Sooto.git
@@ -66,45 +97,52 @@ For Claude Desktop or another MCP client, add a stdio server with the command `n
 
 State lives in `~/.sooto`. Statements are never written to disk.
 
-### Hosted deployment
+### Hosted
 
-Deploy with the Docker image or the Railway, Fly or Render configurations (`Dockerfile`, `fly.toml`, `render.yaml`, `railway.json`). Then open the server's address and choose **Start with statements**: set the password your assistant will use, and the verify, prove and protect tools work immediately. No bank account or aggregator contract is needed. Add your assistant as a remote MCP connector at `https://YOUR-HOST/mcp`.
+Deploy with the Docker image or the Railway, Fly or Render configurations (`Dockerfile`, `fly.toml`, `render.yaml`, `railway.json`). Open the server's address, choose **Start with statements**, and set the password your assistant will use. The verify, prove and protect tools work immediately, with no bank account or aggregator contract needed. Add your assistant as a remote MCP connector at `https://YOUR-HOST/mcp`.
 
-European bank connections are optional. Set `EB_APP_ID` and `EB_PRIVATE_KEY` for Enable Banking.
+Full setup, configuration and environment variables: [docs/getting-started.md](docs/getting-started.md).
 
-## Project layout
+## Documentation
 
-```
-src/sooto-tools.ts      the verify / prove / protect MCP tools
-src/guard/injection.ts  cleans and flags third-party text before an AI sees it
-src/identity/           BVN/NIN verification (Dojah, Prembly) and name matching
-src/providers/          provider interface, statement importer (banks, M-Pesa, MoMo), dependency-free PDF reader
-                        (pdf.ts: text, fonts, RC4/AES decryption; pdf-table.ts: rebuilds the table)
-src/verify/statement.ts statement consistency and padding checks
-src/ofp/                Open Financial Proof: metrics, templates, signing and verification
-src/shield/scam.ts      message and payee risk checks
-site/index.html         landing page
-src/tools.ts            bank-connection tools (inherited, Enable Banking)
-src/attestation.ts      issuer key and IBAN-ownership attestation (inherited)
-docs/ofp/SPEC.md        the Open Financial Proof specification, v0.1 draft
-test/                   node:test suites; run with npm test
-```
+| | |
+|---|---|
+| [docs/getting-started.md](docs/getting-started.md) | Install, connect an assistant, deploy, configure |
+| [docs/demo.md](docs/demo.md) | The one-minute demo and its output, step by step |
+| [docs/ofp/SPEC.md](docs/ofp/SPEC.md) | The Open Financial Proof specification |
+| [docs/verifying-proofs.md](docs/verifying-proofs.md) | For lenders and other verifiers: how to check a proof |
+| [docs/architecture.md](docs/architecture.md) | How the code is organised, what is stored and why |
+| [ATTESTATION.md](ATTESTATION.md) | Signed account attestations for European bank connections |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to help |
+| [SECURITY.md](SECURITY.md) | Reporting vulnerabilities privately |
+
+## Websites
+
+Two self-contained pages you can host anywhere static (a GitHub Pages workflow is included):
+
+- `site/index.html`: **Sooto**, the product, for people and businesses who need to prove their money.
+- `site/ofp/index.html`: **Open Financial Proof**, the standard, for verifiers, issuers and regulators. Deliberately neutral, with a live verifier that checks a real signed proof in the browser (Web Crypto Ed25519).
+
+![Sooto landing page](docs/landing-hero.png)
 
 ## Roadmap
 
-1. **Connect:** provider adapters for Mono and Stitch; NIBSS open banking once licensed; SMS bank-alert ingestion through a companion app; mobile-money statement formats (M-Pesa, MTN MoMo); OCR for scanned statements.
-2. **Prove:** OFP v0.2 as W3C Verifiable Credentials / SD-JWT with EU Digital Identity Wallet compatibility; L3 bank co-signing; QR proofs that can be checked offline; a verifier portal.
+1. **Connect:** provider adapters for Mono and Stitch; NIBSS open banking once licensed; SMS bank-alert ingestion through a companion app; more mobile-money formats; OCR for scanned statements.
+2. **Prove:** OFP v0.2 as W3C Verifiable Credentials / SD-JWT with EU Digital Identity Wallet compatibility; L3 bank co-signing; QR proofs that can be checked offline; a verifier portal; farmer income proofs for agricultural lenders, piloted with Kitovu's farmer network.
 3. **Protect:** real-time watches for account drains and money-mule patterns; a shared scam-account signal network; WhatsApp and USSD channels.
-4. **Secure:** consent and access ledger; "know your agent" identity and scoped mandates; the OFP security profile and conformance tests.
-5. **Optimise:** optional [WasteZero](https://github.com/heirmexxy/WasteZero) integration. Sooto's own model calls are routed through WasteZero for cost per verification, and customers can opt into it. Metadata-only logging, never prompts. WasteZero is not part of the OFP standard.
+4. **Secure:** consent and access ledger; "know your agent" identity and scoped mandates; the OFP security profile and a conformance test suite.
+5. **Govern:** move the OFP specification to a neutral foundation once three or more independent implementations exist.
 
 ## Principles
 
-- **Read-only.** No tool moves money. Payments, if ever added, go through a licensed partner with mandates confirmed outside the AI conversation.
-- **The owner decides.** Proofs are issued only when the owner asks, and only to the verifier they name.
+- **Read-only.** No tool moves money.
+- **The owner decides.** Proofs are issued only when the owner asks, only to the verifier they name, and the owner can revoke them.
+- **Minimal disclosure.** Bands and yes/no answers, not transactions. Exact figures only when the owner chooses.
 - **No data trade.** Sooto never sells or reuses anyone's financial data.
 - **Deterministic where it matters.** Verification and proof claims are computed by code, never by a model.
 
 ## Licence and credits
 
 MIT. Sooto is derived from [BankMCP](https://github.com/noskillish/bankmcp) by Nils Smed, used under the MIT License. "BankMCP" is its owner's trademark, and Sooto is not affiliated with it. See [LICENSE](LICENSE).
+
+Built by [Emeka Nwachinemere](https://linkedin.com/in/nwachinemere) in Nigeria.

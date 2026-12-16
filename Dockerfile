@@ -1,6 +1,6 @@
 FROM node:24-alpine
 LABEL org.opencontainers.image.title="Sooto" \
-      org.opencontainers.image.description="Read-only MCP server for your own bank accounts via Enable Banking. Self-hosted, one user." \
+      org.opencontainers.image.description="Sooto: open-source, read-only MCP server to verify African bank and mobile-money statements and issue Open Financial Proofs." \
       org.opencontainers.image.source="https://github.com/heirmexxy/Sooto" \
       org.opencontainers.image.url="https://github.com/heirmexxy/Sooto" \
       org.opencontainers.image.licenses="MIT" \

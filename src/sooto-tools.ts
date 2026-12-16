@@ -17,7 +17,8 @@ import { readPdfStatement } from "./providers/pdf-table.ts";
 import { PdfError } from "./providers/pdf.ts";
 import { verifyStatement, type StatementVerification } from "./verify/statement.ts";
 import { cashflowProfile } from "./ofp/metrics.ts";
-import { digest, newProof, signProof, verifyProof, MAX_TTL_DAYS, type Proof, type SignedProof } from "./ofp/proof.ts";
+import { digest, newProof, signProof, signRevocationList, verifyProof, MAX_TTL_DAYS, OFP_VERSION, type Proof, type SignedProof, type SignedRevocationList } from "./ofp/proof.ts";
+import { store } from "./store.ts";
 import { cashflowClaims, fundsHeldClaims } from "./ofp/templates.ts";
 import { assessMessage, assessPayee } from "./shield/scam.ts";
 import { holderNameFrom, matchNames, type NameMatchResult } from "./identity/names.ts";
@@ -212,7 +213,16 @@ export function ofpIssuerDocument() {
     issuer: config.baseUrl,
     keys: [{ key_id: doc.key_id, alg: "Ed25519", public_key: doc.public_key }],
     trust_levels_issued: ["L1"],
+    revocation: `${config.baseUrl}/.well-known/ofp-revoked`,
   };
+}
+
+/** The signed list of revoked, unexpired proofs (SPEC §10). Served at /.well-known/ofp-revoked. */
+export function revocationDocument(now = Math.floor(Date.now() / 1000)): SignedRevocationList {
+  const revoked = store()
+    .revokedProofs(now)
+    .map((r) => ({ id: r.id, revoked_at: r.revoked_at!, expires_at: r.expires_at }));
+  return signRevocationList({ ofp: OFP_VERSION, issuer: config.baseUrl, updated_at: now, revoked }, attestationKey());
 }
 
 export function registerSootoTools(server: McpServer): void {
@@ -363,8 +373,18 @@ export function registerSootoTools(server: McpServer): void {
         ttl_days: args.ttl_days,
       });
       const signed = signProof(proof, attestationKey());
+      let revocable = true;
+      try {
+        store().recordProof({ id: proof.id, type: proof.type, verifier: proof.verifier, purpose: proof.purpose, issued_at: proof.issued_at, expires_at: proof.expires_at });
+      } catch {
+        revocable = false;
+      }
       return json({
         signed_proof: signed,
+        proof_id: proof.id,
+        revocation: revocable
+          ? "The owner can withdraw this proof at any time with revoke_proof. Verifiers that follow OFP §7 will then reject it."
+          : "This server could not record the proof, so it cannot be revoked. It still expires on schedule.",
         how_to_verify: `The verifier fetches ${config.baseUrl}/.well-known/ofp-issuer and checks the Ed25519 signature over the canonical JSON of \`proof\` (Open Financial Proof v0.1, §7). Give the verifier the whole signed_proof object.`,
       });
     }),
@@ -391,8 +411,49 @@ export function registerSootoTools(server: McpServer): void {
         throw new Error("signed_proof is not valid JSON.");
       }
       const key = public_key ?? publicKeyDocument().public_key;
-      const result = verifyProof(parsed, key, { expectVerifier: expect_verifier, expectNonce: expect_nonce });
+      // For this server's own proofs, the revocation list is local. For other issuers, the verifier fetches theirs.
+      const revoked = public_key === undefined ? new Set(store().revokedProofs().map((r) => r.id)) : undefined;
+      const result = verifyProof(parsed, key, { expectVerifier: expect_verifier, expectNonce: expect_nonce, revoked });
       return json({ ...result, proof: result.valid ? parsed.proof : undefined });
+    }),
+  );
+
+  server.registerTool(
+    "list_proofs",
+    {
+      title: "List issued proofs",
+      description:
+        "Every unexpired proof this server has issued: who it was for, the purpose, when it expires and whether it has been revoked. Shows the owner who holds proof of their finances. Contains no financial figures.",
+    },
+    safe(async () =>
+      json(
+        store()
+          .proofs()
+          .map((r) => ({
+            proof_id: r.id,
+            type: r.type,
+            verifier: r.verifier,
+            purpose: r.purpose,
+            issued_at: new Date(r.issued_at * 1000).toISOString(),
+            expires_at: new Date(r.expires_at * 1000).toISOString(),
+            status: r.revoked_at ? `revoked ${new Date(r.revoked_at * 1000).toISOString()}` : "active",
+          })),
+      ),
+    ),
+  );
+
+  server.registerTool(
+    "revoke_proof",
+    {
+      title: "Revoke a proof",
+      description:
+        "Withdraws a proof this server issued, before it expires, for example when an application is dropped or a proof went to the wrong person. The id is published on this server's signed revocation list and verifiers that follow OFP §7 reject the proof from then on. Only the owner should ask for this, in their own words.",
+      inputSchema: { proof_id: z.string().min(1).max(64).describe("The proof_id from issue_proof or list_proofs") },
+    },
+    safe(async ({ proof_id }) => {
+      const r = store().revokeProof(proof_id);
+      if (!r) throw new Error("No unexpired proof with that id was issued by this server. Use list_proofs to see them.");
+      return json({ ok: true, proof_id, verifier: r.verifier, revoked_at: new Date(r.revoked_at! * 1000).toISOString(), published_at: `${config.baseUrl}/.well-known/ofp-revoked` });
     }),
   );
 

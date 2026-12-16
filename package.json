@@ -40,6 +40,7 @@
     "hash-password": "node src/cli.ts hash-password",
     "watch": "node --env-file-if-exists=.env src/cli.ts watch",
     "test": "node --test test/*.test.ts",
+    "demo": "node scripts/demo.ts",
     "typecheck": "tsc --noEmit",
     "chat": "node --env-file-if-exists=.env scripts/local-chat.ts",
     "local": "node bin/sooto.js",

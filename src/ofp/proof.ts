@@ -4,7 +4,8 @@
 // hold at least ₦3,000,000 for 28 consecutive days?") for one named verifier
 // and one purpose, without handing over the transactions behind the answer.
 // The format is specified in docs/ofp/SPEC.md; this file is the reference
-// implementation of §5 (envelope), §6 (canonical form) and §7 (verification).
+// implementation of §5 (envelope), §6 (canonical form), §7 (verification)
+// and §10 (revocation).
 //
 // Signing uses the same Ed25519 issuer key as the account attestation that
 // this code base started with (attestation.ts), published at
@@ -97,6 +98,53 @@ export function signProof(proof: Proof, signer: { key: KeyObject; id: string }):
   };
 }
 
+// --- Revocation (SPEC §10) ---
+//
+// The subject can withdraw a proof before it expires: a loan application is
+// dropped, a proof went to the wrong person. The issuer publishes the ids of
+// revoked, unexpired proofs as a signed list at {issuer}/.well-known/ofp-revoked.
+// Ids are random UUIDs, so the list reveals nothing about anyone's money.
+
+export interface RevokedEntry {
+  id: string;
+  revoked_at: number;
+  /** When the proof would have expired anyway. Entries leave the list after this. */
+  expires_at: number;
+}
+
+export interface RevocationList {
+  ofp: typeof OFP_VERSION;
+  issuer: string;
+  updated_at: number;
+  revoked: RevokedEntry[];
+}
+
+export interface SignedRevocationList {
+  list: RevocationList;
+  signature: string;
+  key_id: string;
+  alg: "Ed25519";
+}
+
+export function signRevocationList(list: RevocationList, signer: { key: KeyObject; id: string }): SignedRevocationList {
+  return {
+    list,
+    signature: sign(null, Buffer.from(canonicalize(list), "utf8"), signer.key).toString("base64url"),
+    key_id: signer.id,
+    alg: "Ed25519",
+  };
+}
+
+/** The set of revoked proof ids, or an error if the list was not signed by the issuer's key. */
+export function readRevocationList(signed: SignedRevocationList, publicKey: string): Set<string> {
+  if (signed.alg !== "Ed25519" || !signed.list || signed.list.ofp !== OFP_VERSION) throw new Error("Unsupported revocation list.");
+  const key = createPublicKey({ key: Buffer.from(publicKey, "base64url"), format: "der", type: "spki" });
+  if (!verify(null, Buffer.from(canonicalize(signed.list), "utf8"), key, Buffer.from(signed.signature, "base64url"))) {
+    throw new Error("Revocation list signature does not match the issuer key.");
+  }
+  return new Set(signed.list.revoked.map((r) => r.id));
+}
+
 export interface VerifyResult {
   valid: boolean;
   reasons: string[];
@@ -109,7 +157,7 @@ export interface VerifyResult {
 export function verifyProof(
   signed: SignedProof,
   publicKey: string,
-  opts: { expectVerifier?: string; expectNonce?: string; minTrust?: TrustLevel; now?: number } = {},
+  opts: { expectVerifier?: string; expectNonce?: string; minTrust?: TrustLevel; now?: number; revoked?: ReadonlySet<string> } = {},
 ): VerifyResult {
   const reasons: string[] = [];
   const now = opts.now ?? Math.floor(Date.now() / 1000);
@@ -122,6 +170,7 @@ export function verifyProof(
   if (p && opts.expectNonce !== undefined && p.nonce !== opts.expectNonce) reasons.push("Nonce does not match the request.");
   if (p && opts.minTrust && p.trust_level < opts.minTrust) reasons.push(`Trust level ${p.trust_level} is below the required ${opts.minTrust}.`);
   if (p && p.source?.verification === "inconsistent") reasons.push("The source statement failed consistency checks.");
+  if (p && opts.revoked?.has(p.id)) reasons.push("Proof has been revoked by its subject.");
   try {
     const key = createPublicKey({ key: Buffer.from(publicKey, "base64url"), format: "der", type: "spki" });
     if (!verify(null, Buffer.from(canonicalize(p), "utf8"), key, Buffer.from(signed.signature, "base64url"))) reasons.push("Signature does not match the proof.");

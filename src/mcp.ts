@@ -21,7 +21,7 @@ export function createServer(opts: { attestOnly?: boolean } = {}): McpServer {
     {
       instructions: [
         "Sooto: read-only access to the owner's own money, to verify, prove and protect it. It has no payment tools and cannot move money.",
-        "verify_statement loads any bank or mobile-money statement export and checks it; cashflow_profile, issue_proof (Open Financial Proof) and check_payee then work from that statement. check_message checks a message for scam patterns. issue_proof creates a signed proof for one named verifier and purpose: only issue one when the owner asks in their own words.",
+        "verify_statement loads any bank or mobile-money statement export and checks it; cashflow_profile, issue_proof (Open Financial Proof) and check_payee then work from that statement. check_message checks a message for scam patterns. issue_proof creates a signed proof for one named verifier and purpose: only issue one when the owner asks in their own words. list_proofs shows every proof issued and revoke_proof withdraws one; only revoke when the owner asks.",
         "Live European bank connections are available through Enable Banking (PSD2) with list_banks and start_consent when the server is set up for it; African aggregator and NIBSS open-banking connections are on the roadmap.",
         ...(attestationEnabled()
           ? [

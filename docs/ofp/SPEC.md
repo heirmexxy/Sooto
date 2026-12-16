@@ -1,6 +1,7 @@
 # Open Financial Proof (OFP) — Specification v0.1 (draft)
 
 **Status:** Working draft, published with its reference implementation (Sooto). Comments welcome as GitHub issues.
+**Revision:** 2 (December 2026): adds revocation (§10). Additive; proofs and verifiers built to revision 1 remain valid.
 **Licence:** This specification may be implemented by anyone, royalty-free.
 
 ## 1. Purpose
@@ -29,6 +30,7 @@ OFP is vendor-neutral. Any bank, aggregator, fintech or open-source server can i
 5. **Short lives.** Proofs expire. The default lifetime is 30 days, and the maximum is 90.
 6. **Visible trust.** Every proof states how far its source can be trusted (§4).
 7. **No data trade.** An issuer must not sell or reuse a subject's data beyond issuing the proofs the subject asked for.
+8. **The subject can withdraw.** A subject can revoke a proof before it expires, and the issuer must publish the revocation (§10).
 
 ## 4. Trust levels
 
@@ -105,7 +107,7 @@ This matches RFC 8785 (JCS) for the value types a proof contains. The signature 
 3. Verify the signature over the canonical form of `proof` (§6).
 4. Check that `expires_at` is in the future and `issued_at` is not in the future, allowing 60 seconds of clock skew.
 5. Check that `verifier` is you, and that `nonce` matches if you supplied one.
-6. Check that `trust_level` meets your minimum, and reject if `source.verification` is `inconsistent`.
+6. Check that `trust_level` meets your minimum, and reject if `source.verification` is `inconsistent`. If the issuer document names a `revocation` list, fetch it, check its signature (§10) and reject if the proof's `id` is on it.
 7. Read `claims`, including any `risk_signals`, and decide.
 
 Issuer document:
@@ -115,9 +117,12 @@ Issuer document:
   "ofp": "0.1",
   "issuer": "https://sooto.example.org",
   "keys": [{ "key_id": "…", "alg": "Ed25519", "public_key": "base64url SPKI DER" }],
-  "trust_levels_issued": ["L1"]
+  "trust_levels_issued": ["L1"],
+  "revocation": "https://sooto.example.org/.well-known/ofp-revoked"
 }
 ```
+
+`revocation` is optional in revision 1 documents and required for issuers that follow revision 2.
 
 ## 8. Templates
 
@@ -164,14 +169,39 @@ Uses include lending, tenancy, employment and supplier credit.
 | `late_large_credit` | A credit in the last 30 days of the data, at least 5× the median credit and at least 40% of the closing balance |
 | `in_and_out` | A credit at least 3× the median credit, followed within 7 days by debits totalling at least 80% of it |
 
-## 10. Security considerations
+## 10. Revocation
+
+A subject may withdraw a proof before it expires: an application is abandoned, or a proof was sent to the wrong party. Issuers must let the subject revoke any proof they issued for them, and must publish revocations at the URL named by `revocation` in the issuer document.
+
+The list is signed with the same key and canonical form as proofs (§6):
+
+```json
+{
+  "list": {
+    "ofp": "0.1",
+    "issuer": "https://sooto.example.org",
+    "updated_at": 1795400000,
+    "revoked": [{ "id": "6f1c…", "revoked_at": 1795390000, "expires_at": 1797592000 }]
+  },
+  "signature": "base64url Ed25519 signature over the canonical form of list",
+  "key_id": "…",
+  "alg": "Ed25519"
+}
+```
+
+- Entries stay on the list until their `expires_at` has passed, then may be dropped.
+- The list carries proof ids only. Ids are random, so the list reveals nothing about any subject.
+- Verifiers should not cache the list for longer than five minutes when deciding on a proof.
+- Revocation is not retroactive. A decision a verifier already made on a valid proof stands.
+
+## 11. Security considerations
 
 - **Injection.** Narrations and counterparty names are written by third parties. Issuers must treat them as data, must never let them influence whether or what a proof says, and should flag instruction-shaped text.
 - **Probing.** A party able to request many yes/no proofs at different thresholds could binary-search a balance. Issuers should only issue proofs the subject asks for, and should rate-limit.
 - **Replay.** Verifiers that need freshness should supply a `nonce`.
 - **Key compromise.** Issuers rotate keys by publishing the new key alongside the old one until all proofs signed with the old key have expired.
 
-## 11. Alignment and roadmap
+## 12. Alignment and roadmap
 
 - v0.2: express proofs as W3C Verifiable Credentials 2.0 / SD-JWT VC, presentable through OpenID4VP and the EU Digital Identity Wallet as electronic attestations of attributes.
 - v0.2: L2 sources (open-banking aggregators, Nigeria's NIBSS open-banking registry), and L3 co-signing by institutions.

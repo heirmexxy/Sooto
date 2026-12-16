@@ -1,6 +1,7 @@
 // The only state this server keeps: bank sessions and account ids, watches,
-// and the OAuth clients/tokens for the MCP connector. One JSON file, written
-// atomically. Transactions and balances are never stored.
+// the routing fields of issued proofs (id, verifier, purpose, dates) so their
+// owner can revoke them, and the OAuth clients/tokens for the MCP connector.
+// One JSON file, written atomically. Transactions and balances are never stored.
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { config } from "./config.ts";
@@ -98,12 +99,27 @@ export interface Token {
   kind: "access" | "refresh";
 }
 
+/**
+ * A proof this server issued, so its owner can see who holds one and revoke it.
+ * Only the envelope's routing fields; never the claims or anything from the statement.
+ */
+export interface IssuedProof {
+  id: string;
+  type: string;
+  verifier: string;
+  purpose: string;
+  issued_at: number;
+  expires_at: number;
+  revoked_at?: number;
+}
+
 export interface StoreData {
   version: 1;
   sessions: Record<string, StoredSession>;
   accounts: Record<string, StoredAccount>;
   pending_auth: Record<string, PendingAuth>;
   watches: Record<string, Watch>;
+  proofs: Record<string, IssuedProof>;
   oauth: {
     clients: Record<string, OAuthClient>;
     codes: Record<string, AuthCode>;
@@ -120,6 +136,7 @@ const empty = (): StoreData => ({
   accounts: {},
   pending_auth: {},
   watches: {},
+  proofs: {},
   oauth: { clients: {}, codes: {}, tokens: {} },
 });
 
@@ -255,6 +272,38 @@ export class Store {
       delete d.watches[id];
       return had;
     });
+  }
+
+  // --- Issued proofs (for listing and revocation) ---
+
+  /** Records a newly issued proof, dropping records whose proofs have expired. */
+  recordProof(p: Omit<IssuedProof, "revoked_at">, now = Math.floor(Date.now() / 1000)): void {
+    this.update((d) => {
+      for (const [id, r] of Object.entries(d.proofs)) if (r.expires_at <= now) delete d.proofs[id];
+      d.proofs[p.id] = { ...p };
+    });
+  }
+
+  /** Unexpired proofs, newest first. */
+  proofs(now = Math.floor(Date.now() / 1000)): IssuedProof[] {
+    return Object.values(this.data.proofs)
+      .filter((r) => r.expires_at > now)
+      .sort((a, b) => b.issued_at - a.issued_at);
+  }
+
+  /** Marks a proof revoked. Undefined when this server did not issue it or it has already expired. */
+  revokeProof(id: string, now = Math.floor(Date.now() / 1000)): IssuedProof | undefined {
+    return this.update((d) => {
+      const r = d.proofs[id];
+      if (!r || r.expires_at <= now) return undefined;
+      r.revoked_at ??= now;
+      return { ...r };
+    });
+  }
+
+  /** Revoked proofs that have not yet expired: what /.well-known/ofp-revoked publishes. */
+  revokedProofs(now = Math.floor(Date.now() / 1000)): IssuedProof[] {
+    return this.proofs(now).filter((r) => r.revoked_at !== undefined);
   }
 }
 

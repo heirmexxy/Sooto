@@ -15,7 +15,7 @@ import { finishRegistration, pendingEmail, registeredButUnfinished, startRegistr
 import { createServer, VERSION } from "./mcp.ts";
 import { startWatcher } from "./watcher.ts";
 import { attestationEnabled, publicKeyDocument } from "./attestation.ts";
-import { completeUpload, MAX_PDF_BYTES, ofpIssuerDocument, uploadLink } from "./sooto-tools.ts";
+import { completeUpload, MAX_PDF_BYTES, ofpIssuerDocument, revocationDocument, uploadLink } from "./sooto-tools.ts";
 
 export interface AppOptions {
   /** Mount the OAuth server and the /mcp endpoint. Off in local (stdio) mode. */
@@ -165,6 +165,12 @@ export function createApp(opts: AppOptions) {
   // Public by design and always on: it can verify signatures, never make them.
   app.get("/.well-known/ofp-issuer", (_req, res) => {
     res.set("Access-Control-Allow-Origin", "*").set("Cache-Control", "public, max-age=300").json(ofpIssuerDocument());
+  });
+
+  // Open Financial Proof revocation list (SPEC §10): ids of proofs their owners withdrew, signed by the issuer key.
+  // Ids are random, so the list says nothing about anyone. Short cache: a revocation should take effect quickly.
+  app.get("/.well-known/ofp-revoked", (_req, res) => {
+    res.set("Access-Control-Allow-Origin", "*").set("Cache-Control", "public, max-age=60").json(revocationDocument());
   });
 
   // One-time statement upload links (request_statement_upload). The token in the path is the only credential:

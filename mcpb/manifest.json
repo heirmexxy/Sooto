@@ -2,9 +2,9 @@
   "manifest_version": "0.2",
   "name": "sooto",
   "display_name": "Sooto",
-  "version": "0.1.15",
-  "description": "Your AI now reads your bank. Read-only access to your own bank accounts via open banking (Enable Banking).",
-  "long_description": "Sooto connects your own bank accounts to Claude. Read-only, on your own machine. Setup happens in the browser on first use: register a free Enable Banking application, enter its id and key file. Not a bank, not a service; you run it.",
+  "version": "0.3.0",
+  "description": "Verify African bank and mobile-money statements, issue Open Financial Proofs, and check messages for scams. Read-only.",
+  "long_description": "Sooto lets your assistant check a bank or mobile-money statement (CSV or PDF, M-Pesa, MTN MoMo), then issue a signed Open Financial Proof for one lender, landlord or university: bands and yes/no answers instead of your transactions, revocable at any time. It also flags scam messages and risky payees. Runs on your own machine; statements are never written to disk. Live European bank connections through Enable Banking are optional.",
   "author": {
     "name": "Nwachinemere Emeka",
     "url": "https://github.com/heirmexxy"
@@ -16,10 +16,14 @@
   },
   "license": "MIT",
   "keywords": [
-    "banking",
-    "open-banking",
-    "psd2",
-    "personal-finance"
+    "open-financial-proof",
+    "financial-proof",
+    "bank-statements",
+    "mobile-money",
+    "africa",
+    "nigeria",
+    "fraud-prevention",
+    "open-banking"
   ],
   "server": {
     "type": "node",

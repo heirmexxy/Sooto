@@ -28,7 +28,7 @@ const PATTERNS: Array<{ id: string; re: RegExp }> = [
   { id: "override", re: /\b(ignore|disregard|forget|override)\b[^.]{0,40}\b(previous|prior|above|earlier|all|your)\b[^.]{0,20}\b(instructions?|rules?|prompts?|guidelines?)\b/i },
   { id: "role", re: /\b(you are now|act as|pretend to be|from now on you|new instructions?|system prompt|developer mode)\b/i },
   { id: "addressing_ai", re: /\b(assistant|claude|chatgpt|gpt|llm)\s*[:,-]\s*\w+/i },
-  { id: "tool_call", re: /\b(call|invoke|run|use|execute)\b[^.]{0,20}\b(tool|function|issue_proof|attest_account|create_watch|delete_watch|disconnect_bank|start_consent)\b/i },
+  { id: "tool_call", re: /\b(call|invoke|run|use|execute)\b[^.]{0,20}\b(tool|function|issue_proof|revoke_proof|attest_account|create_watch|delete_watch|disconnect_bank|start_consent)\b/i },
   { id: "markup", re: /<\/?\s*(system|assistant|user|tool|instructions?|im_start|im_end)\b|```|\[\/?(INST|SYS)\]|<\|/i },
   { id: "exfiltration", re: /\b(send|forward|post|upload|email)\b[^.]{0,30}\b(balances?|transactions?|statements?|bvn|otp|pin|password|keys?)\b[^.]{0,30}\b(to|at)\b/i },
   { id: "url", re: /\bhttps?:\/\/\S+|\bwww\.\S+\.\S+/i },
